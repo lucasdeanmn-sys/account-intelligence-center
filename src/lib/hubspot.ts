@@ -961,6 +961,17 @@ export interface RenewalDealInfo {
    *  when it differs from the base count (e.g. Nuvera POM bills on fiber
    *  circuits, 22,300, not the 33,000 MSI count). */
   extensions: { name: string; qty: number | null }[];
+  /** Every line item on the deal, with price/amount/product — used by the QA
+   *  pre-flight checks (price sanity, band mismatch, value ceiling). */
+  lineItems: {
+    name: string;
+    qty: number | null;
+    price: number | null;
+    amount: number | null;
+    productId: string | null;
+    isBase: boolean;
+    isExtension: boolean;
+  }[];
 }
 export async function getRenewalDealInfo(
   dealIds: string[]
@@ -970,14 +981,16 @@ export async function getRenewalDealInfo(
   if (!ids.length) return out;
   const assoc = await batchReadAssociations("deals", "line_items", ids);
   const allLiIds = Array.from(new Set(Array.from(assoc.values()).flat()));
-  const liList = await batchRead("line_items", allLiIds, ["name", "quantity"]).catch(() => []);
+  const liList = await batchRead("line_items", allLiIds, [
+    "name", "quantity", "price", "amount", "hs_product_id",
+  ]).catch(() => []);
   const liById = new Map<string, any>(liList.map((l: any) => [String(l.id), l]));
   for (const dealId of ids) {
     const items = (assoc.get(dealId) ?? []).map((id) => liById.get(id)).filter(Boolean);
     if (!items.length) continue;
     const base = items.find(
       (l: any) =>
-        /^MSI\b/i.test(l.properties?.name ?? "") && !/extension/i.test(l.properties?.name ?? "")
+        /^(?:MSI|NOC360)\b/i.test(l.properties?.name ?? "") && !/extension/i.test(l.properties?.name ?? "")
     );
     const billedQty = base
       ? Number(base.properties?.quantity)
@@ -992,7 +1005,20 @@ export async function getRenewalDealInfo(
         qty: Number(l.properties?.quantity) || null,
       }))
       .filter((e: { name: string }) => e.name);
-    out.set(dealId, { billedQty: billedQty > 0 ? billedQty : null, extensions });
+    const num = (v: any) => (v == null || v === "" || isNaN(Number(v)) ? null : Number(v));
+    const lineItems = items.map((l: any) => {
+      const name = l.properties?.name ?? "";
+      return {
+        name,
+        qty: num(l.properties?.quantity),
+        price: num(l.properties?.price),
+        amount: num(l.properties?.amount),
+        productId: l.properties?.hs_product_id ?? null,
+        isBase: l === base,
+        isExtension: /extension/i.test(name),
+      };
+    });
+    out.set(dealId, { billedQty: billedQty > 0 ? billedQty : null, extensions, lineItems });
   }
   return out;
 }
@@ -1626,7 +1652,7 @@ export async function createLineItem(
 
 // Maps renewal circuit count to the correct MSI product catalog ID + standardized name.
 // Tiers match the HubSpot product library naming convention: MSI (xk-yk).
-const MSI_PRODUCT_TIERS: { max: number; id: string; name: string; price: number }[] = [
+export const MSI_PRODUCT_TIERS: { max: number; id: string; name: string; price: number }[] = [
   { max: 2_500,     id: "1618654015", name: "MSI (1k-2.5k)",   price: 3.12 },
   { max: 5_000,     id: "1618656776", name: "MSI (2.5k-5k)",   price: 1.87 },
   { max: 10_000,    id: "1618656777", name: "MSI (5k-10k)",    price: 1.62 },
@@ -1643,7 +1669,7 @@ const MSI_PRODUCT_TIERS: { max: number; id: string; name: string; price: number 
 // `<=` matched the lower tier first, so Carthage at 5,000 got the 2.5k-5k product
 // ($1.87) instead of 5k-10k ($1.62). Match `< max`; the top tier is the catch-all
 // for anything at or above the final boundary.
-function msiTierForCount(renewalCount: number) {
+export function msiTierForCount(renewalCount: number) {
   return (
     MSI_PRODUCT_TIERS.find((t) => renewalCount < t.max) ??
     MSI_PRODUCT_TIERS[MSI_PRODUCT_TIERS.length - 1]

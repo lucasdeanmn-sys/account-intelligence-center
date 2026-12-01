@@ -14,9 +14,12 @@ import {
   RefreshCw,
   ArrowRight,
   Clock,
+  ShieldCheck,
+  AlertTriangle,
 } from "lucide-react";
 import type { RenewalEntry, NetNewDeal } from "@/lib/types";
 import type { CsaInstance } from "@/lib/csa";
+import type { QaWarning } from "@/lib/renewalQa";
 
 interface CsaOverride {
   instanceId: number;
@@ -799,6 +802,8 @@ export default function MSITrackerPage() {
   const [netNew, setNetNew] = useState<NetNewDeal[]>([]);
   const [movingId, setMovingId] = useState<string | null>(null);
   const [csaInstances, setCsaInstances] = useState<CsaInstance[]>([]);
+  const [qaWarnings, setQaWarnings] = useState<QaWarning[] | null>(null);
+  const [qaLoading, setQaLoading] = useState(false);
   const [csaError, setCsaError] = useState<string | null>(null);
   const [csaOverrides, setCsaOverrides] = useState<Record<string, CsaOverride>>(() => {
     try { return JSON.parse(localStorage.getItem(CSA_OVERRIDES_KEY) ?? "{}"); }
@@ -1206,6 +1211,26 @@ export default function MSITrackerPage() {
     }
   }
 
+  // Pre-flight QA: send the current report to the scanner and show the warnings.
+  async function runQaCheck() {
+    setQaLoading(true);
+    setQaWarnings(null);
+    try {
+      const res = await fetch("/api/msi-renewals/qa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deals }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "QA check failed");
+      setQaWarnings(data.warnings ?? []);
+    } catch (e: any) {
+      setError(e.message || "QA check failed");
+    } finally {
+      setQaLoading(false);
+    }
+  }
+
   const msiDeals = deals.filter((d) => d.platform !== "NOC360");
   const noc360Deals = deals.filter((d) => d.platform === "NOC360");
   const processedCount = msiDeals.filter((d) => d.processed).length;
@@ -1324,6 +1349,16 @@ export default function MSITrackerPage() {
               </span>
             ) : null}
             <button
+              onClick={runQaCheck}
+              disabled={qaLoading || deals.length === 0}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50"
+              style={{ borderColor: "#6366f140", color: "#a5b4fc" }}
+              title="Pre-flight scan: price/value blow-ups, qty vs count, wrong band, usage outliers, missing extensions, and active accounts with no renewal date"
+            >
+              {qaLoading ? <Loader2 size={12} className="animate-spin" /> : <ShieldCheck size={12} />}
+              QA Check
+            </button>
+            <button
               onClick={() => generateEmail("MSI")}
               disabled={emailLoading || msiDeals.length === 0}
               className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50"
@@ -1333,6 +1368,60 @@ export default function MSITrackerPage() {
               Generate Email
             </button>
           </div>
+        </div>
+      )}
+
+      {/* QA pre-flight results */}
+      {qaWarnings !== null && (
+        <div className="mb-4 rounded-xl border overflow-hidden" style={{ borderColor: "#252836", backgroundColor: "#12141c" }}>
+          <div className="flex items-center justify-between px-4 py-2.5" style={{ borderBottom: qaWarnings.length ? "1px solid #252836" : "none" }}>
+            <div className="flex items-center gap-2">
+              {qaWarnings.length === 0 ? (
+                <><CheckCircle size={14} style={{ color: "#22c55e" }} /><span className="text-sm font-medium" style={{ color: "#22c55e" }}>QA clean — nothing flagged</span></>
+              ) : (
+                <><ShieldCheck size={14} style={{ color: "#a5b4fc" }} /><span className="text-sm font-medium text-white">QA found {qaWarnings.length} thing{qaWarnings.length !== 1 ? "s" : ""} to review</span></>
+              )}
+              {(() => {
+                const c = qaWarnings.filter((x) => x.severity === "critical").length;
+                const h = qaWarnings.filter((x) => x.severity === "high").length;
+                const m = qaWarnings.filter((x) => x.severity === "medium").length;
+                return (
+                  <div className="flex items-center gap-1.5">
+                    {c > 0 && <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: "#ef444420", color: "#f87171" }}>{c} critical</span>}
+                    {h > 0 && <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: "#f59e0b20", color: "#fbbf24" }}>{h} high</span>}
+                    {m > 0 && <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: "#64748b25", color: "#94a3b8" }}>{m} medium</span>}
+                  </div>
+                );
+              })()}
+            </div>
+            <button onClick={() => setQaWarnings(null)} className="shrink-0 hover:opacity-70 transition-opacity" style={{ color: "#64748b" }}>
+              <X size={14} />
+            </button>
+          </div>
+          {qaWarnings.length > 0 && (
+            <div className="max-h-80 overflow-y-auto divide-y" style={{ borderColor: "#1c1f2a" }}>
+              {qaWarnings.map((wn, i) => {
+                const sev = wn.severity === "critical"
+                  ? { fg: "#f87171", bg: "#ef444415", label: "CRITICAL" }
+                  : wn.severity === "high"
+                  ? { fg: "#fbbf24", bg: "#f59e0b15", label: "HIGH" }
+                  : { fg: "#94a3b8", bg: "#64748b20", label: "MEDIUM" };
+                return (
+                  <div key={i} className="flex items-start gap-3 px-4 py-2.5" style={{ borderColor: "#1c1f2a" }}>
+                    <AlertTriangle size={13} className="mt-0.5 shrink-0" style={{ color: sev.fg }} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-semibold text-white">{wn.company}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded font-medium" style={{ backgroundColor: sev.bg, color: sev.fg }}>{sev.label}</span>
+                        <span className="text-xs" style={{ color: sev.fg }}>{wn.title}</span>
+                      </div>
+                      <p className="text-xs mt-0.5" style={{ color: "#64748b" }}>{wn.detail}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
