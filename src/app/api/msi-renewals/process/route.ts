@@ -259,7 +259,11 @@ export async function POST(req: NextRequest) {
     // 'Buckeye Broadband (Fiber Clarity)' and Year 7 shipped without a
     // $29k/yr line item because this branch was skipped.
     if (!isNoc360 && company) {
-      extDeals = await getExtensionDealsForCompany(company).catch(() => []);
+      // Fiberlytix is Ryan's — never merge it onto an MSI renewal. It also
+      // carries a flat qty-1 fee, which the renewal-count rewrite below would
+      // blow up (Pioneer's Fiberlytix line became 4,800 × $6,000 = $28.8M).
+      extDeals = (await getExtensionDealsForCompany(company).catch(() => []))
+        .filter((ext) => !/fiberlytix/i.test(ext.extensionName));
 
       // Re-read current renewal line items (may have been cloned in step 4)
       const renewalLineItems = await getDealLineItems(renewalDealId!).catch(() => []);
