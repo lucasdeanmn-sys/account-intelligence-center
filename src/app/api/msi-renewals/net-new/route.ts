@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 // Joan (billing) without going into the Adtran renewal list. Not month-scoped.
 export async function GET() {
   try {
-    const { newLogos, standaloneExtensions } = await getNetNewPendingBilling();
-    return NextResponse.json({ newLogos, standaloneExtensions });
+    const { newLogos, standaloneExtensions, monitoring } = await getNetNewPendingBilling();
+    return NextResponse.json({ newLogos, standaloneExtensions, monitoring });
   } catch (error: any) {
     console.error("net-new pending billing error:", error);
     return NextResponse.json(

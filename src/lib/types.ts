@@ -181,6 +181,7 @@ export interface RenewalEntry {
 //   "new-logo"  — a company's first MSI term (no prior MSI deal).
 //   "extension" — an extension deal closed-won on its own (Pending/Ready for Billing),
 //                 outside the normal MSI-renewal merge.
+//   "monitoring" — a standalone Monitoring-pipeline deal closed-won (Pending/Ready for Billing).
 export interface NetNewDeal {
   dealId: string;
   dealName: string;
@@ -197,7 +198,7 @@ export interface NetNewDeal {
   pipeline: string;
   /** Date the deal entered its CURRENT billing stage, YYYY-MM-DD. */
   movedToBilling: string | null;
-  type: "new-logo" | "extension";
+  type: "new-logo" | "extension" | "monitoring";
 }
 
 export interface TaskCreate {

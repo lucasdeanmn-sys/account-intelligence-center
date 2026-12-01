@@ -29,6 +29,10 @@ export const EXT_STAGE_READY           = "257753679";  // Extensions: Closed Won
 export const NETNEW_PIPELINE_ID         = "572784";
 export const NETNEW_STAGE_PENDING_BILLING = "1141342330"; // Access: Closed Won - Pending Billing
 export const NETNEW_STAGE_READY           = "125439091";  // Access: Closed Won - Ready for Billing
+// "Monitoring" pipeline — standalone monitoring sales, billed like net-new.
+export const MONITORING_PIPELINE_ID          = "2206979804";
+export const MONITORING_STAGE_PENDING_BILLING = "3539977960"; // Monitoring: Closed Won - Pending Billing
+export const MONITORING_STAGE_READY           = "3539977961"; // Monitoring: Closed Won - Ready for Billing
 
 function token() {
   const t = process.env.HUBSPOT_ACCESS_TOKEN;
@@ -1035,6 +1039,7 @@ function companyFromDealName(dealName: string): string {
 export async function getNetNewPendingBilling(): Promise<{
   newLogos: NetNewDeal[];
   standaloneExtensions: NetNewDeal[];
+  monitoring: NetNewDeal[];
 }> {
   // 1. MSI base deals sitting in a billing stage. A genuine new logo's first
   //    term is sold in the Access pipeline (572784) and only moves to the MSI
@@ -1192,7 +1197,63 @@ export async function getNetNewPendingBilling(): Promise<{
     };
   });
 
-  return { newLogos, standaloneExtensions };
+  // 3. Standalone Monitoring deals in a billing stage. Monitoring is sold in its
+  //    own pipeline (2206979804); a closed-won monitoring deal is billable like a
+  //    net-new line and should reach Joan the same way, so scan its Pending/Ready
+  //    billing stages. Same shape as extensions.
+  const monDeals = await searchDeals(
+    [
+      { propertyName: "pipeline", operator: "EQ", value: MONITORING_PIPELINE_ID },
+      {
+        propertyName: "dealstage",
+        operator: "IN",
+        values: [MONITORING_STAGE_PENDING_BILLING, MONITORING_STAGE_READY],
+      },
+    ],
+    [
+      "dealname",
+      "subscription_start_date",
+      "dealstage",
+      "pipeline",
+      "createdate",
+      `hs_date_entered_${MONITORING_STAGE_PENDING_BILLING}`,
+      `hs_date_entered_${MONITORING_STAGE_READY}`,
+    ],
+    200
+  ).catch(() => [] as any[]);
+  const monInfo = await getRenewalDealInfo(monDeals.map((d: any) => d.id)).catch(
+    () => new Map<string, RenewalDealInfo>()
+  );
+  const monitoring: NetNewDeal[] = monDeals.map((d: any) => {
+    const termStart = toYmd(d.properties?.subscription_start_date);
+    const stage = d.properties?.dealstage === MONITORING_STAGE_READY ? "ready" : "pending";
+    const moved = stage === "ready"
+      ? d.properties?.[`hs_date_entered_${MONITORING_STAGE_READY}`]
+      : d.properties?.[`hs_date_entered_${MONITORING_STAGE_PENDING_BILLING}`];
+    return {
+      dealId: String(d.id),
+      dealName: d.properties?.dealname ?? "",
+      company: companyFromDealName(d.properties?.dealname ?? ""),
+      license: monInfo.get(d.id)?.billedQty ?? null,
+      termStart,
+      termEnd: oneYearTermEnd(termStart),
+      stage,
+      pipeline: d.properties?.pipeline ?? MONITORING_PIPELINE_ID,
+      movedToBilling: toYmd(moved) ?? toYmd(d.properties?.createdate),
+      type: "monitoring" as const,
+    };
+  });
+
+  // Fiberlytix is Ryan's, not billed through this renewal/net-new flow — drop it
+  // from every group so it never surfaces in the Net New section (mirrors the
+  // Adtran email strip).
+  const notFiberlytix = (arr: NetNewDeal[]) =>
+    arr.filter((d) => !/fiberlytix/i.test(d.dealName));
+  return {
+    newLogos: notFiberlytix(newLogos),
+    standaloneExtensions: notFiberlytix(standaloneExtensions),
+    monitoring: notFiberlytix(monitoring),
+  };
 }
 
 // Advance a net-new / standalone-extension deal from Pending Billing to the
@@ -1202,6 +1263,7 @@ const READY_STAGE_BY_PIPELINE: Record<string, string> = {
   [NETNEW_PIPELINE_ID]: NETNEW_STAGE_READY,
   [MSI_PIPELINE_ID]: MSI_STAGE_READY,
   [MSI_EXTENSION_PIPELINE_ID]: EXT_STAGE_READY,
+  [MONITORING_PIPELINE_ID]: MONITORING_STAGE_READY,
 };
 export async function moveDealToReadyForBilling(
   dealId: string,

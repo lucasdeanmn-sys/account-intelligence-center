@@ -995,8 +995,8 @@ export default function MSITrackerPage() {
 
   function refreshNetNew() {
     return fetch("/api/msi-renewals/net-new")
-      .then((r) => (r.ok ? r.json() : { newLogos: [], standaloneExtensions: [] }))
-      .then((d) => setNetNew([...(d.newLogos ?? []), ...(d.standaloneExtensions ?? [])]))
+      .then((r) => (r.ok ? r.json() : { newLogos: [], standaloneExtensions: [], monitoring: [] }))
+      .then((d) => setNetNew([...(d.newLogos ?? []), ...(d.standaloneExtensions ?? []), ...(d.monitoring ?? [])]))
       .catch(() => setNetNew([]));
   }
 
@@ -1457,8 +1457,8 @@ export default function MSITrackerPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-semibold text-white truncate">{d.company}</p>
                     <span className="shrink-0 text-xs px-1.5 py-0.5 rounded"
-                      style={{ backgroundColor: d.type === "new-logo" ? "#22c55e15" : "#6366f115", color: d.type === "new-logo" ? "#22c55e" : "#a5b4fc" }}>
-                      {d.type === "new-logo" ? "New Logo" : "Extension"}
+                      style={{ backgroundColor: d.type === "new-logo" ? "#22c55e15" : d.type === "monitoring" ? "#f59e0b15" : "#6366f115", color: d.type === "new-logo" ? "#22c55e" : d.type === "monitoring" ? "#fbbf24" : "#a5b4fc" }}>
+                      {d.type === "new-logo" ? "New Logo" : d.type === "monitoring" ? "Monitoring" : "Extension"}
                     </span>
                     <span className="shrink-0 text-xs px-1.5 py-0.5 rounded flex items-center gap-1" style={{ backgroundColor: badge.bg, color: badge.fg }}>
                       {status === "upcoming" && <Clock size={10} />}

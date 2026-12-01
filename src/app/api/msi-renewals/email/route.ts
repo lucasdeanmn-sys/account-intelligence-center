@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
         d.termStart ? `${d.termStart}${d.termEnd ? ` – ${d.termEnd}` : ""}` : "term TBD";
       const line = (d: NetNewDeal) => {
         const lic = d.license != null ? d.license.toLocaleString() : "TBD";
-        const kind = d.type === "new-logo" ? "New Logo" : "Extension";
+        const kind = d.type === "new-logo" ? "New Logo" : d.type === "monitoring" ? "Monitoring" : "Extension";
         return `• ${d.company} — ${lic} (${kind}; term ${fmtTerm(d)}; moved to Ready for Billing${d.movedToBilling ? ` ${d.movedToBilling}` : ""})`;
       };
       const sorted = [...netNew].sort(
