@@ -4,7 +4,7 @@ import type { ExtensionIndex } from "@/lib/hubspot";
 import { fetchCsaForMonth } from "@/lib/csa";
 import type { CsaInstance } from "@/lib/csa";
 import type { RenewalEntry } from "@/lib/types";
-import { decodeNoteEntities, extractItalicYearEntries, extractNonItalicYearEntries, parseTermYears, computeSheetNote } from "@/lib/m1Note";
+import { decodeNoteEntities, extractItalicYearEntries, extractNonItalicYearEntries, stripNonLicenseYearLines, parseTermYears, computeSheetNote } from "@/lib/m1Note";
 
 export const maxDuration = 90;
 export const dynamic = "force-dynamic";
@@ -174,6 +174,9 @@ interface M1Parsed {
    *  deal whose cycle has been shifted to a different month (e.g. Cherokee
    *  moved Oct→March) but whose stale deal date still matches this report. */
   msiTermStartMonth: number | null;
+  /** True when the note shows a co-terminated Monitoring subscription
+   *  ("MSI Monitoring Year N" / "Monitoring Term"). */
+  hasMonitoring: boolean;
 }
 
 // Sheet note derivation now lives in src/lib/m1Note.ts (computeSheetNote):
@@ -216,7 +219,7 @@ function parseM1Note(
     );
   });
   if (!m1Notes.length) {
-    return { dealId, msiYear, nextMsiYear, orderFormLicense: null, currentYearLicense: null, m1NoteHtml: null, m1NoteId: null, allYearsInNote: [], termYears: null, italicCount: 0, italicYears: [], nonItalicYears: [], msiTermStartMonth: null };
+    return { dealId, msiYear, nextMsiYear, orderFormLicense: null, currentYearLicense: null, m1NoteHtml: null, m1NoteId: null, allYearsInNote: [], termYears: null, italicCount: 0, italicYears: [], nonItalicYears: [], msiTermStartMonth: null, hasMonitoring: false };
   }
 
   // Pick the best note — always prefer the most recently created (highest note ID).
@@ -257,15 +260,26 @@ function parseM1Note(
   // the dash-matching regexes below work regardless of how the note was typed.
   const html = decodeNoteEntities(rawHtml);
 
+  // License-year extraction runs on a copy with non-license "Year N" lines
+  // stripped (Monitoring / extensions), so e.g. "MSI Monitoring Year 1" can't
+  // pollute the MSI-license run and trip a false broken-run needs-review.
+  // `html` itself is left intact for term parsing, hasMonitoring, and the
+  // returned note body.
+  const licenseHtml = stripNonLicenseYearLines(html);
+
+  // Whether this account also carries a Monitoring subscription (co-terminated
+  // on the M1, billed separately) — surfaced on the row so it isn't missed.
+  const hasMonitoring = /\bMSI\s+Monitoring\b|\bMonitoring\s+(?:Year|Term)\b/i.test(html);
+
   // Collect italic (already-invoiced) entries: year → count.
   // (Regex details live in m1Note.ts — YEAR_ENTRY_RE handles all three
   // "MSI Year N - count" forms.)
-  const italicEntries = extractItalicYearEntries(html);
+  const italicEntries = extractItalicYearEntries(licenseHtml);
   let m: RegExpExecArray | null;
 
   // Collect non-italic (upcoming) entries. Parsing lives in m1Note.ts —
   // handles both "Year N - 1,000 (opt_paren)" and paren-only "Year N - (1,000)".
-  const nonItalicEntries = extractNonItalicYearEntries(html);
+  const nonItalicEntries = extractNonItalicYearEntries(licenseHtml);
 
   // For extension deals, infer the current year from the highest year in all entries
   let effectiveMsiYear = msiYear;
@@ -328,6 +342,7 @@ function parseM1Note(
     italicCount: italicEntries.size,
     italicYears: Array.from(italicEntries.keys()).sort((a, b) => a - b),
     nonItalicYears: Array.from(nonItalicEntries.keys()).sort((a, b) => a - b),
+    hasMonitoring,
     // "MSI Term: MM/DD through MM/DD" — the billing cycle. First month = cycle
     // start. Authoritative over a stale deal start date.
     msiTermStartMonth: (() => {
@@ -859,6 +874,7 @@ export async function GET(req: NextRequest) {
         italicYears: [] as number[],
         nonItalicYears: [] as number[],
         msiTermStartMonth: null,
+        hasMonitoring: false,
       };
       const msiYear = parsed.msiYear ?? extractYearFromName(deal.properties?.dealname ?? "");
       const nextMsiYear = msiYear ? msiYear + 1 : null;
@@ -1056,6 +1072,7 @@ export async function GET(req: NextRequest) {
         currentDealName: dealName,
         company,
         hasExtension,
+        hasMonitoring: parsed.hasMonitoring ?? false,
         msiYear,
         nextMsiYear,
         orderFormLicense,

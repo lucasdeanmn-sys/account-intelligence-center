@@ -105,6 +105,8 @@ export interface RenewalEntry {
   /** True when the company also has an active prorated extension deal in HubSpot.
    *  Extension deals themselves are excluded from this list entirely. */
   hasExtension: boolean;
+  /** Account also has a co-terminated Monitoring subscription (billed separately). */
+  hasMonitoring?: boolean;
   msiYear: number | null;
   nextMsiYear: number | null;
   orderFormLicense: number | null;

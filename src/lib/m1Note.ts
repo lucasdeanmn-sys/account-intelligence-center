@@ -75,6 +75,27 @@ export function italicizeYearInNote(html: string, year: number): string {
 }
 
 /**
+ * A "Year N" line that belongs to a NON-license product (Monitoring or an
+ * extension) must not be read as an MSI-license year. Otherwise e.g.
+ * "MSI Monitoring Year 1 - 100 devices" — a separate, co-terminated subscription
+ * — looks like an uninvoiced MSI Year 1 and falsely breaks the invoiced-year run
+ * (SCRTC: italic Year 8 with a non-italic "Year 1" below it). Strip those line
+ * segments before extracting license years. Block tags (<p>/<div>/<li>/<h#>/<br>)
+ * delimit lines and are preserved; <em>/<i> inside a kept line are preserved too.
+ */
+const NON_LICENSE_YEAR_QUALIFIER =
+  /\b(?:monitoring|extension|pom|fom|clarity|pursuit|gis|opportunity\s*map|overlay)\b/i;
+export function stripNonLicenseYearLines(html: string): string {
+  return html
+    .split(/(<\/?(?:p|div|li|h\d|br)\b[^>]*>)/i)
+    .filter(
+      (seg) =>
+        !(NON_LICENSE_YEAR_QUALIFIER.test(seg) && /Year\s+\d+/i.test(seg))
+    )
+    .join("");
+}
+
+/**
  * Collect italic (already-invoiced) year entries: Map of year number → count.
  * Expects entity-decoded HTML (see decodeNoteEntities).
  * Unique years only — the same year italicized twice counts once.

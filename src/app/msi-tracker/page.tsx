@@ -438,6 +438,12 @@ function DealRow({ entry, onProcess, onCancel, onUnprocess }: DealRowProps) {
                 Has Extension
               </span>
             )}
+            {entry.hasMonitoring && (
+              <span className="hidden sm:inline-flex shrink-0 text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: "#8b5cf615", color: "#a78bfa" }}
+                title="This account also has a Monitoring subscription (co-terminated on the M1, billed separately) — make sure it's billed too">
+                + Monitoring
+              </span>
+            )}
             {entry.multiTenant && (
               <span className="hidden sm:inline-flex shrink-0 text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: "#f9731615", color: "#fb923c" }}
                 title="Multiple CSA records share this instance ID — CSA count is the sum. Verify the individual tenant counts before processing.">
